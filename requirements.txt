@@ -1,5 +1,10 @@
-selenium==4.41.0
-pywebview==6.1
-requests==2.33.1
-pystray==0.19.5
-Pillow==10.4.0
+selenium
+pywebview
+requests
+pystray
+Pillow
+nlpaug
+appnope
+PyGObject
+PySide6
+qtpy
