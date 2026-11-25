@@ -1,9 +1,10 @@
-selenium==4.50.0
-pywebview==6.2.1
-requests==2.34.2
-pystray==0.19.5
-Pillow==12.3.0
-nlpaug==1.1.11
-appnope==1.0.0
-PyGObject; sys_platform == "linux"
-PySide6; sys_platform == "linux"
+selenium
+pywebview
+requests
+pystray
+Pillow
+nlpaug
+appnope
+PyGObject
+PySide6
+qtpy
