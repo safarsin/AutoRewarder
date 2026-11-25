@@ -5,3 +5,5 @@ pystray==0.19.5
 Pillow==12.3.0
 nlpaug==1.1.11
 appnope==1.0.0
+PyGObject; sys_platform == "linux"
+PySide6; sys_platform == "linux"

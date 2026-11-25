@@ -9,6 +9,7 @@ import math
 import random
 import platform
 import subprocess
+import shutil
 import threading
 import webbrowser
 
@@ -139,6 +140,9 @@ class AutoRewarderAPI:
         # an advanced schedule would each redo the task (and re-upload an image).
         self._daily_set_attempted = False
         self._visual_search_attempted = False
+        # Runtime override for the "daily_first" setting; None = use the saved
+        # value, True/False = force it for this process only.
+        self.daily_first = None
         # Last balance-scrape diagnostic ({value, via, candidates, url, title}),
         # surfaced to the dashboard so a failed read can be debugged in place.
         self._last_balance_debug = {}
@@ -407,8 +411,66 @@ class AutoRewarderAPI:
             self.log(f"[ERROR] Error displaying update alert: {e}")
 
     def open_link(self, url):
-        """Open a URL in the system default browser."""
-        webbrowser.open(url)
+        """Open a URL in the system default browser (PyInstaller-safe)."""
+        try:
+            if sys.platform == "linux":
+                command = shutil.which("xdg-open")
+                if command is None:
+                    self.log(f"[ERROR] Could not find xdg-open to open {url}")
+                    print(f"[ERROR] Could not find xdg-open to open {url}")
+                    return False
+
+                # PyInstaller modifies the environment variables of the frozen app.
+                # When we spawn "xdg-open", it inherits these broken variables,
+                # which causes it and the browser it launches to fail silently.
+                env = os.environ.copy()
+
+                if getattr(sys, "frozen", False):
+                    # PyInstaller prepends its temp _MEI folder here. This makes xdg-open
+                    # try to load the app's bundled libraries instead of system ones,
+                    # resulting errors. We restore the original or remove it.
+                    lp_orig = env.get("LD_LIBRARY_PATH_ORIG")
+                    if lp_orig is not None:
+                        env["LD_LIBRARY_PATH"] = lp_orig
+                    else:
+                        env.pop("LD_LIBRARY_PATH", None)
+
+                    # PyInstaller overrides this, so xdg-open can't find system .desktop files
+                    # so it doesn't know which browser to launch. Removing
+                    # the _MEI path allows xdg-open to fall back to standard system paths.
+                    if "XDG_DATA_DIRS" in env:
+                        # Get the exact PyInstaller temp folder path
+                        meipass = getattr(sys, "_MEIPASS", None)
+                        if meipass:
+                            clean_paths = [
+                                p
+                                for p in env["XDG_DATA_DIRS"].split(":")
+                                if not p.startswith(meipass)
+                            ]
+
+                            if not clean_paths:
+                                clean_paths = ["/usr/local/share", "/usr/share"]
+
+                            env["XDG_DATA_DIRS"] = ":".join(clean_paths)
+
+                # start_new_session=True ensures the browser process survives
+                # even if the user closes AutoRewarder immediately after clicking a link.
+                subprocess.Popen(
+                    [command, url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    env=env,
+                )
+                return True
+            else:
+                # Windows handle this natively without PyInstaller issues
+                return webbrowser.open(url)
+
+        except OSError as e:
+            self.log(f"[ERROR] Failed to open {url}: {e}")
+            print(f"[ERROR] Failed to open {url}: {e}")
+            return False
 
     # ------------------------------------------------------------------
     # Exposed to JS: Settings > About
@@ -564,6 +626,25 @@ class AutoRewarderAPI:
         )
         return True
 
+    def get_daily_first(self):
+        """Return whether the Daily Set runs before this phase's searches."""
+        if self.daily_first is not None:
+            return bool(self.daily_first)
+        return bool(self.global_settings.get_daily_first())
+
+    def set_daily_first(self, enabled):
+        """
+        Persist whether the Daily Set runs before the search queries.
+
+        Returns:
+            bool: True once the setting is saved.
+        """
+        self.global_settings.set_daily_first(enabled)
+        self.log(
+            f"Daily Set order: {'before searches' if enabled else 'after searches'}"
+        )
+        return True
+
     def get_queries_counts(self):
         """
         Return the saved PC and Mobile query counts from global settings.
@@ -635,6 +716,15 @@ class AutoRewarderAPI:
         except Exception as e:
             self.log(f"[WARNING] Failed to save manual search delay: {e}")
             return False
+
+    def get_star_prompt_state(self):
+        return self.global_settings.get_star_prompt_state()
+
+    def postpone_star_prompt(self):
+        return self.global_settings.postpone_star_prompt()
+
+    def disable_star_prompt(self):
+        return self.global_settings.disable_star_prompt()
 
     # ------------------------------------------------------------------
     # Exposed to JS: LLM-generated search terms + locale
@@ -2506,7 +2596,8 @@ class AutoRewarderAPI:
         Run the bot against the currently-selected account.
 
         Default mode (daily_only=False): runs sequentially
-          1. PC phase     — desktop UA, `pc_count` Bing searches, then Daily Set.
+          1. PC phase     — desktop UA, `pc_count` Bing searches and the Daily
+                            Set (in the order the "daily_first" setting picks).
           2. Mobile phase — iPhone UA, `mobile_count` Bing searches only.
         Either count may be 0 to skip that phase.
 
@@ -2663,6 +2754,29 @@ class AutoRewarderAPI:
             else:
                 self.log("Done!")
 
+                # Register completed runs for the GitHub star prompt
+                completed_activity = (
+                    self._session_counts.get("pc", 0) > 0
+                    or self._session_counts.get("mobile", 0) > 0
+                    or self._session_counts.get("cards", 0) > 0
+                    or self._session_counts.get("earn", 0) > 0
+                    or self._session_counts.get("quests", 0) > 0
+                )
+
+                if completed_activity:
+                    try:
+                        before = self.global_settings.get_star_prompt_state()
+
+                        if before["star_prompt_status"] != "pending":
+                            after = self.global_settings.register_successful_run()
+
+                            if after["star_prompt_status"] == "pending":
+                                self._notify_star_prompt()
+                    except OSError as e:
+                        self.log(
+                            f"[WARNING] Failed to update GitHub star prompt state: {e}"
+                        )
+
                 if self.account_meta is not None:
                     try:
                         from datetime import date
@@ -2745,6 +2859,16 @@ class AutoRewarderAPI:
                 )
             except Exception:
                 pass
+
+    def _notify_star_prompt(self):
+        """Ask the GUI (if attached) to show the GitHub star prompt."""
+        if self._webview_window:
+            try:
+                self._webview_window.evaluate_js(
+                    "typeof show_star_prompt === 'function' && show_star_prompt()"
+                )
+            except Exception as e:
+                self.log(f"[WARNING] Failed to show star prompt: {e}")
 
     def _run_daily_only(self):
         """
@@ -2880,7 +3004,7 @@ class AutoRewarderAPI:
         if not queries:
             from .utils import humanize_queries
 
-            return humanize_queries(static)
+            return humanize_queries(static, self.log)
 
         seen = set(queries)
         extra = [q for q in static if q not in seen][: count - len(queries)]
@@ -3047,10 +3171,12 @@ class AutoRewarderAPI:
         Open a driver for a single phase (PC or Mobile), do `count` searches,
         optionally run the Daily Set, then quit.
 
+        The Daily Set runs after the searches unless "daily_first" is set.
+
         Args:
             mobile (bool): whether this is the Mobile phase (True) or PC phase (False)
             count (int): how many searches to perform in this phase
-            do_daily_set (bool): whether to run the Daily Set after searches (PC phase only)
+            do_daily_set (bool): whether this phase may run the Daily Set (PC phase only)
         """
         label = "Mobile" if mobile else "PC"
         self.log(
@@ -3068,36 +3194,46 @@ class AutoRewarderAPI:
 
         self._driver = self.driver_manager.setup_driver(mobile=mobile)
         try:
-            done = self.search_engine.perform_searches(
-                self._driver,
-                queries_to_search,
-                mobile=mobile,
-                stop_event=self._stop_event,
-                search_delay_range=search_delay_range,
-            )
-            # Tally successful searches against the right platform bucket.
-            bucket = "mobile" if mobile else "pc"
-            self._session_counts[bucket] += int(done or 0)
-
             ran_daily_set = False
 
-            # Only the PC phase runs the Daily Set, and a day already marked as
-            # done is skipped unless "Force daily tasks" is on.
-            daily_done = False
-            force_daily = False
-            if do_daily_set and self.daily_set is not None:
+            def run_searches_block():
+                """Do this phase's searches and tally the ones that landed."""
+                if self._stop_event.is_set():
+                    return
+                done = self.search_engine.perform_searches(
+                    self._driver,
+                    queries_to_search,
+                    mobile=mobile,
+                    stop_event=self._stop_event,
+                    search_delay_range=search_delay_range,
+                )
+                # Tally successful searches against the right platform bucket.
+                bucket = "mobile" if mobile else "pc"
+                self._session_counts[bucket] += int(done or 0)
+
+            def run_daily_set_block():
+                """Run the Daily Set if this phase may and it is still due."""
+                nonlocal ran_daily_set
+                if not do_daily_set or self.daily_set is None:
+                    return
+
                 daily_done = not self.daily_set.should_perform_daily_set()
                 force_daily = (
                     not self._daily_set_attempted
                     and self.global_settings.get_force_tasks()["force_daily_tasks"]
                 )
 
-            if (
-                do_daily_set
-                and self.daily_set is not None
-                and not self._stop_event.is_set()
-                and (not daily_done or force_daily)
-            ):
+                if daily_done and not force_daily:
+                    if not self._stop_event.is_set():
+                        self.log(
+                            "Daily Set already completed today. Skipping. "
+                            "(Enable 'Force daily tasks' in Settings to run it "
+                            "anyway.)"
+                        )
+                    return
+                if self._stop_event.is_set():
+                    return
+
                 if daily_done:
                     self.log(
                         "Daily Set already marked as done today, but running "
@@ -3129,21 +3265,24 @@ class AutoRewarderAPI:
                     else:
                         self.log("Daily Set failed. Not marked as done for today.")
 
-            elif daily_done and not self._stop_event.is_set():
-                self.log(
-                    "Daily Set already completed today. Skipping. "
-                    "(Enable 'Force daily tasks' in Settings to run it anyway.)"
-                )
+            # Daily-first banks the fixed points before the long search phase.
+            daily_first = do_daily_set and self.get_daily_first()
+            if daily_first:
+                run_daily_set_block()
+                run_searches_block()
+            else:
+                run_searches_block()
+                run_daily_set_block()
 
             # Visual search runs only in PC phase,
             # do_daily_set=False in Mobile phase.
             if do_daily_set and not self._stop_event.is_set():
                 self._run_visual_search_if_needed()
 
-            # When the Daily Set didn't run (mobile phase, or already done
-            # today) the rewards counter on the current Bing SERP is still a
-            # usable fallback source for the balance.
-            if not ran_daily_set and not self._stop_event.is_set():
+            # Scrape the balance from the current page when the Daily Set did not
+            # already do it: mobile phase, an already-done day, or a daily-first
+            # run whose only scrape predates these searches.
+            if (not ran_daily_set or daily_first) and not self._stop_event.is_set():
                 self._try_scrape_balance()
 
         finally:
