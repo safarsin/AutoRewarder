@@ -412,8 +412,12 @@ class NewDashboardDailySet:
         """
         best = []
         prev_count = None
-        for _ in range(max(1, attempts)):
+        for attempt in range(max(1, attempts)):
             items = self._read_items(driver)
+            self._log(
+                f"[DEBUG] New dashboard RSC poll "
+                f"{attempt + 1}/{max(1, attempts)}: {len(items)} item(s)."
+            )
             if len(items) > len(best):
                 best = items
             if best and (not items or len(items) == prev_count):
@@ -1200,9 +1204,28 @@ class NewDashboardDailySet:
             # the DOM decides which cards really are today's. A genuine failure
             # (neither source yields cards) is reported by the "No daily-set
             # activities found" warning below.
-            json_today = self._todays_items(self._read_items_polling(driver))
-            dom_today = self._todays_items(self._read_items_dom(driver))
+            json_items = self._read_items_polling(driver)
+            dom_items = self._read_items_dom(driver)
+
+            json_today = self._todays_items(json_items)
+            dom_today = self._todays_items(dom_items)
             todays, source = self._choose_today(json_today, dom_today)
+
+            self._log(
+                "[DEBUG] New dashboard daily set detection: "
+                f"JSON={len(json_items)} total/{len(json_today)} today, "
+                f"DOM={len(dom_items)} total/{len(dom_today)} today, "
+                f"selected={len(todays)} via {source}."
+            )
+
+            selected_items = [
+                f"{item.get('title') or item.get('offerId') or '?'} "
+                f"[date={item.get('date')!r}, completed={item.get('isCompleted')!r}]"
+                for item in todays
+            ]
+
+            self._log(f"[DEBUG] New dashboard selected activities: {selected_items!r}")
+
             if not todays:
                 diag = self._diagnostics(driver)
                 self._log(
