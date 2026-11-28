@@ -23,6 +23,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 DASHBOARD_URL = "https://rewards.bing.com/dashboard"
 EARN_URL = "https://rewards.bing.com/earn"
+EXPECTED_DAILY_SET_COUNT = 3
 
 # Concatenate every streamed RSC chunk (`window.__next_f` is a list of
 # `[1, "<chunk>"]` entries) and pull out each `dailySetItems` array, returning
@@ -1211,6 +1212,43 @@ class NewDashboardDailySet:
             dom_today = self._todays_items(dom_items)
             todays, source = self._choose_today(json_today, dom_today)
 
+            best_todays = list(todays)
+            best_source = source
+
+            # Retry if hydration only rendered part of the daily set.
+            # Use single-shot _read_items() here instead of polling again,
+            # since initial polling already waited for the RSC stream.
+            for retry in range(1, 5):
+                if len(best_todays) >= EXPECTED_DAILY_SET_COUNT:
+                    break
+
+                self._log(
+                    "[DEBUG] New dashboard daily set is incomplete: "
+                    f"{len(best_todays)}/{EXPECTED_DAILY_SET_COUNT}; "
+                    f"re-read {retry}/4."
+                )
+                time.sleep(1.5)
+
+                json_items = self._read_items(driver)
+                dom_items = self._read_items_dom(driver)
+
+                json_today = self._todays_items(json_items)
+                dom_today = self._todays_items(dom_items)
+                candidate, candidate_source = self._choose_today(json_today, dom_today)
+
+                self._log(
+                    "[DEBUG] New dashboard detection re-read: "
+                    f"JSON={len(json_items)} total/{len(json_today)} today, "
+                    f"DOM={len(dom_items)} total/{len(dom_today)} today, "
+                    f"selected={len(candidate)} via {candidate_source}."
+                )
+
+                if len(candidate) > len(best_todays):
+                    best_todays = list(candidate)
+                    best_source = candidate_source
+
+            todays, source = best_todays, best_source
+
             self._log(
                 "[DEBUG] New dashboard daily set detection: "
                 f"JSON={len(json_items)} total/{len(json_today)} today, "
@@ -1234,6 +1272,15 @@ class NewDashboardDailySet:
                     f"chunks={diag.get('chunks')} blobLen={diag.get('blobLen')} "
                     f"hasDailySetItems={diag.get('hasKey')} "
                     f"hasDailysetSection={diag.get('hasDailyset')}"
+                )
+                return False
+
+            if len(todays) < EXPECTED_DAILY_SET_COUNT:
+                self._log(
+                    "[WARNING] New dashboard daily-set detection remained "
+                    f"incomplete: found {len(todays)}/"
+                    f"{EXPECTED_DAILY_SET_COUNT} activities after retries. "
+                    "Not running or marking the Daily Set complete."
                 )
                 return False
 
