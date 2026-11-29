@@ -1176,6 +1176,69 @@ class NewDashboardDailySet:
             )
         self._log(f"Quests: opened {opened} task(s) this run.")
 
+    def _open_daily_set_activities(
+        self, driver, human, items, main_tab, stop_event=None
+    ):
+        """
+        Open incomplete daily-set activities.
+
+        Args:
+            driver: Selenium WebDriver instance.
+            human: HumanBehavior instance (used for human-like dwell/scroll).
+            items: Incomplete activities selected from today's daily set.
+            main_tab: The main dashboard tab handle.
+            stop_event (threading.Event, optional): When set, aborts cleanly.
+
+        Returns:
+            int: Count of activities attempted (clicked or navigated).
+        """
+        self._expand_section(driver)
+        attempted = 0
+
+        for item in items:
+            if stop_event is not None and stop_event.is_set():
+                self._log("Stop requested — halting new-dashboard daily set.")
+                break
+            if item.get("isCompleted"):
+                continue
+
+            destination = item.get("destination")
+            title = item.get("title") or item.get("offerId") or "activity"
+            if not isinstance(destination, str) or not destination.startswith("http"):
+                self._log(f"[WARNING] Skipping '{title}': no valid destination.")
+                continue
+
+            self._log(f"Opening daily-set activity: {title}")
+            anchor = self._locate_anchor(driver, destination)
+            if anchor is not None and self._click_anchor(
+                driver, human, anchor, main_tab, stop_event
+            ):
+                attempted += 1
+                continue
+
+            # Last resort if the card can't be located/clicked: navigate
+            # directly (often won't credit, but better than skipping).
+            self._log(f"[INFO] Falling back to direct navigation for '{title}'.")
+            try:
+                driver.get(destination)
+                attempted += 1
+                time.sleep(random.uniform(2, 4))
+                try:
+                    human.scroll_page()
+                except Exception:
+                    pass
+                time.sleep(random.uniform(2, 4))
+                driver.get(DASHBOARD_URL)
+                self._wait_ready(driver)
+                time.sleep(random.uniform(1, 2))
+                self._expand_section(driver)
+            except Exception as e:
+                if stop_event is not None and stop_event.is_set():
+                    break
+                self._log(f"[WARNING] Failed to open '{title}': {e}")
+
+        return attempted
+
     def _run_daily_set(self, driver, human, stop_event=None):
         """
         Open the new dashboard, visit each incomplete daily-set activity for
@@ -1310,52 +1373,10 @@ class NewDashboardDailySet:
             # destination does not. Expand the section, then click each incomplete
             # card like a user would.
             main_tab = driver.current_window_handle
-            self._expand_section(driver)
 
-            attempted = 0
-            for item in todays:
-                if stop_event is not None and stop_event.is_set():
-                    self._log("Stop requested — halting new-dashboard daily set.")
-                    break
-                if item.get("isCompleted"):
-                    continue
-
-                destination = item.get("destination")
-                title = item.get("title") or item.get("offerId") or "activity"
-                if not isinstance(destination, str) or not destination.startswith(
-                    "http"
-                ):
-                    self._log(f"[WARNING] Skipping '{title}': no valid destination.")
-                    continue
-
-                self._log(f"Opening daily-set activity: {title}")
-                anchor = self._locate_anchor(driver, destination)
-                if anchor is not None and self._click_anchor(
-                    driver, human, anchor, main_tab, stop_event
-                ):
-                    attempted += 1
-                    continue
-
-                # Last resort if the card can't be located/clicked: navigate
-                # directly (often won't credit, but better than skipping).
-                self._log(f"[INFO] Falling back to direct navigation for '{title}'.")
-                try:
-                    driver.get(destination)
-                    attempted += 1
-                    time.sleep(random.uniform(2, 4))
-                    try:
-                        human.scroll_page()
-                    except Exception:
-                        pass
-                    time.sleep(random.uniform(2, 4))
-                    driver.get(DASHBOARD_URL)
-                    self._wait_ready(driver)
-                    time.sleep(random.uniform(1, 2))
-                    self._expand_section(driver)
-                except Exception as e:
-                    if stop_event is not None and stop_event.is_set():
-                        break
-                    self._log(f"[WARNING] Failed to open '{title}': {e}")
+            attempted = self._open_daily_set_activities(
+                driver, human, incomplete, main_tab, stop_event=stop_event
+            )
 
             if attempted == 0:
                 self._log("[WARNING] No daily-set activities could be opened.")
