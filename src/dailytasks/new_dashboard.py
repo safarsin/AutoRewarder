@@ -1410,20 +1410,18 @@ class NewDashboardDailySet:
             self.last_totals["newly"] = newly
             self.last_totals["final"] = already + newly
 
-            if newly > 0:
-                self._log(f"New dashboard daily set: +{newly} completed this run.")
+            if verified and self.last_totals["final"] == total:
+                self._log(
+                    f"New dashboard daily set completed: "
+                    f"{self.last_totals['final']}/{total}"
+                )
                 return True
 
             if verified:
-                # We could re-read the cards and they are still incomplete: the
-                # visits did not credit (common in headless — Rewards often won't
-                # credit a headless session) or the items are quizzes needing
-                # manual answers. Report honestly and don't mark today done, so a
-                # later (visible) run can retry.
                 self._log(
-                    "[WARNING] Daily-set activities were opened but none are marked "
-                    "complete on the dashboard. Not marking today done — if this is "
-                    "a headless run, try again with the browser visible."
+                    "[WARNING] New dashboard daily set remains incomplete: "
+                    f"{self.last_totals['final']}/{total} complete. "
+                    "Not marking today done; a later run can retry."
                 )
             else:
                 self._log(
