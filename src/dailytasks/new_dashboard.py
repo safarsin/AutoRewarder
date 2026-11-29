@@ -1373,59 +1373,81 @@ class NewDashboardDailySet:
             # destination does not. Expand the section, then click each incomplete
             # card like a user would.
             main_tab = driver.current_window_handle
-
-            attempted = self._open_daily_set_activities(
-                driver, human, incomplete, main_tab, stop_event=stop_event
-            )
-
-            if attempted == 0:
-                self._log("[WARNING] No daily-set activities could be opened.")
-                return False
-
-            if stop_event is not None and stop_event.is_set():
-                return False
-
-            # Re-read the dashboard to measure how many activities actually
-            # flipped to complete. window.__next_f is drained after hydration, so
-            # the re-read relies on the same JSON-then-DOM strategy as the initial
-            # read — reading JSON only here would always look "all done" (empty)
-            # and falsely report success.
+            pending = incomplete
+            attempted = 0
             newly = 0
             verified = False
-            try:
-                driver.get(DASHBOARD_URL)
-                self._wait_ready(driver)
-                time.sleep(random.uniform(1.5, 2.5))
-                # The re-read can race a still-streaming (partial) snapshot; one
-                # missing cards would make them look completed and inflate
-                # `newly`. Only trust a snapshot that covers at least as many
-                # cards as we started with — retry (JSON then DOM) until it does.
-                after = []
-                for _ in range(5):
-                    # Same source arbitration as the initial read: a partial
-                    # (or other-day) JSON snapshot must not beat the DOM, or
-                    # missing cards would be counted as completed.
-                    after, _src = self._choose_today(
-                        self._todays_items(self._read_items(driver)),
-                        self._todays_items(self._read_items_dom(driver)),
-                    )
-                    if len(after) >= len(todays):
+            still_incomplete = []
+            max_attempts = 3  # initial attempt + up to 2 retries
+
+            for attempt in range(1, max_attempts + 1):
+                if stop_event is not None and stop_event.is_set():
+                    return False
+
+                attempted += self._open_daily_set_activities(
+                    driver, human, pending, main_tab, stop_event=stop_event
+                )
+
+                if stop_event is not None and stop_event.is_set():
+                    return False
+
+                # Re-read the dashboard to measure how many activities actually
+                # flipped to complete. window.__next_f is drained after hydration, so
+                # the re-read relies on the same JSON-then-DOM strategy as the initial
+                # read — reading JSON only here would always look "all done" (empty)
+                # and falsely report success.
+                try:
+                    driver.get(DASHBOARD_URL)
+                    self._wait_ready(driver)
+                    time.sleep(random.uniform(1.5, 2.5))
+
+                    # The re-read can race a still-streaming (partial) snapshot; one
+                    # missing cards would make them look completed and inflate
+                    # `newly`. Only trust a snapshot that covers at least as many
+                    # cards as we started with — retry (JSON then DOM) until it does.
+                    after = []
+                    for _ in range(5):
+                        # Same source arbitration as the initial read: a partial
+                        # (or other-day) JSON snapshot must not beat the DOM, or
+                        # missing cards would be counted as completed.
+                        after, _src = self._choose_today(
+                            self._todays_items(self._read_items(driver)),
+                            self._todays_items(self._read_items_dom(driver)),
+                        )
+                        if len(after) >= len(todays):
+                            break
+                        time.sleep(1.5)
+
+                    if after and len(after) >= len(todays):
+                        verified = True
+                        still_incomplete = [
+                            item for item in after if not item.get("isCompleted")
+                        ]
+                        newly = max(0, len(incomplete) - len(still_incomplete))
+                    else:
+                        verified = False
+                        self._log(
+                            "[INFO] Post-run snapshot incomplete "
+                            f"({len(after)}/{len(todays)} cards) — not confirming "
+                            "completion this run."
+                        )
                         break
-                    time.sleep(1.5)
-                if after and len(after) >= len(todays):
-                    verified = True
-                    still_incomplete = sum(
-                        1 for it in after if not it.get("isCompleted")
-                    )
-                    newly = max(0, len(incomplete) - still_incomplete)
-                else:
-                    self._log(
-                        "[INFO] Post-run snapshot incomplete "
-                        f"({len(after)}/{len(todays)} cards) — not confirming "
-                        "completion this run."
-                    )
-            except Exception:
-                pass
+
+                except Exception as e:
+                    verified = False
+                    self._log(f"[WARNING] Could not verify daily set progress: {e}")
+                    break
+
+                if not still_incomplete or attempt == max_attempts:
+                    break
+
+                pending = still_incomplete
+                self._log(
+                    "[INFO] Daily set remains incomplete: "
+                    f"{len(still_incomplete)}/{total} pending. "
+                    f"Retrying incomplete activities "
+                    f"{attempt}/{max_attempts - 1}."
+                )
 
             self.last_totals["attempted"] = attempted
             self.last_totals["newly"] = newly
