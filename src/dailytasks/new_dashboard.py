@@ -1359,6 +1359,19 @@ class NewDashboardDailySet:
 
             incomplete = [it for it in todays if not it.get("isCompleted")]
             total = len(todays)
+
+            original_by_destination = {
+                item["destination"]: item
+                for item in todays
+                if isinstance(item.get("destination"), str) and item["destination"]
+            }
+            if len(original_by_destination) != total:
+                self._log(
+                    "[WARNING] Cannot verify the original daily set activities: "
+                    "one or more destinations are missing or duplicated"
+                )
+                return False
+
             already = total - len(incomplete)
             self.last_totals = {
                 "already": already,
@@ -1420,14 +1433,29 @@ class NewDashboardDailySet:
                             self._todays_items(self._read_items(driver)),
                             self._todays_items(self._read_items_dom(driver)),
                         )
-                        if len(after) >= len(todays):
+
+                        after_by_destination = {
+                            item["destination"]: item
+                            for item in after
+                            if isinstance(item.get("destination"), str)
+                            and item["destination"]
+                        }
+                        if (
+                            original_by_destination.keys()
+                            <= after_by_destination.keys()
+                        ):
                             break
+
                         time.sleep(1.5)
 
-                    if after and len(after) >= len(todays):
+                    if original_by_destination.keys() <= after_by_destination.keys():
                         verified = True
                         still_incomplete = [
-                            item for item in after if not item.get("isCompleted")
+                            item
+                            for item in incomplete
+                            if not after_by_destination[item["destination"]].get(
+                                "isCompleted"
+                            )
                         ]
                         newly = max(0, len(incomplete) - len(still_incomplete))
                         self._log(
