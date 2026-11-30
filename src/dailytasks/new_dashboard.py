@@ -413,18 +413,24 @@ class NewDashboardDailySet:
         """
         best = []
         prev_count = None
-        for attempt in range(max(1, attempts)):
+        poll_counts = []
+
+        for _ in range(max(1, attempts)):
             items = self._read_items(driver)
-            self._log(
-                f"[DEBUG] New dashboard RSC poll "
-                f"{attempt + 1}/{max(1, attempts)}: {len(items)} item(s)."
-            )
+            poll_counts.append(len(items))
+
             if len(items) > len(best):
                 best = items
             if best and (not items or len(items) == prev_count):
-                return best
+                break
             prev_count = len(items)
             time.sleep(delay)
+
+        self._log(
+            "[DEBUG] New dashboard RSC polling: "
+            f"{len(poll_counts)} read(s), counts={poll_counts}, "
+            f"best={len(best)} item(s)."
+        )
         return best
 
     @staticmethod
@@ -1325,7 +1331,7 @@ class NewDashboardDailySet:
                 for item in todays
             ]
 
-            self._log(f"[DEBUG] New dashboard selected activities: {selected_items!r}")
+            self._log(f"[DEBUG] New dashboard selected activities: {selected_items}")
 
             if not todays:
                 diag = self._diagnostics(driver)
@@ -1424,6 +1430,11 @@ class NewDashboardDailySet:
                             item for item in after if not item.get("isCompleted")
                         ]
                         newly = max(0, len(incomplete) - len(still_incomplete))
+                        self._log(
+                            f"[INFO] Daily Set progress after attempt "
+                            f"{attempt}/{max_attempts}: "
+                            f"{already + newly}/{total} complete."
+                        )
                     else:
                         verified = False
                         self._log(
