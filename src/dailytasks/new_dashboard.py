@@ -23,6 +23,7 @@ from selenium.webdriver.support.ui import WebDriverWait
 
 DASHBOARD_URL = "https://rewards.bing.com/dashboard"
 EARN_URL = "https://rewards.bing.com/earn"
+EXPECTED_DAILY_SET_COUNT = 3
 
 # Concatenate every streamed RSC chunk (`window.__next_f` is a list of
 # `[1, "<chunk>"]` entries) and pull out each `dailySetItems` array, returning
@@ -412,14 +413,24 @@ class NewDashboardDailySet:
         """
         best = []
         prev_count = None
+        poll_counts = []
+
         for _ in range(max(1, attempts)):
             items = self._read_items(driver)
+            poll_counts.append(len(items))
+
             if len(items) > len(best):
                 best = items
             if best and (not items or len(items) == prev_count):
-                return best
+                break
             prev_count = len(items)
             time.sleep(delay)
+
+        self._log(
+            "[DEBUG] New dashboard RSC polling: "
+            f"{len(poll_counts)} read(s), counts={poll_counts}, "
+            f"best={len(best)} item(s)."
+        )
         return best
 
     @staticmethod
@@ -1171,6 +1182,69 @@ class NewDashboardDailySet:
             )
         self._log(f"Quests: opened {opened} task(s) this run.")
 
+    def _open_daily_set_activities(
+        self, driver, human, items, main_tab, stop_event=None
+    ):
+        """
+        Open incomplete daily-set activities.
+
+        Args:
+            driver: Selenium WebDriver instance.
+            human: HumanBehavior instance (used for human-like dwell/scroll).
+            items: Incomplete activities selected from today's daily set.
+            main_tab: The main dashboard tab handle.
+            stop_event (threading.Event, optional): When set, aborts cleanly.
+
+        Returns:
+            int: Count of activities attempted (clicked or navigated).
+        """
+        self._expand_section(driver)
+        attempted = 0
+
+        for item in items:
+            if stop_event is not None and stop_event.is_set():
+                self._log("Stop requested — halting new-dashboard daily set.")
+                break
+            if item.get("isCompleted"):
+                continue
+
+            destination = item.get("destination")
+            title = item.get("title") or item.get("offerId") or "activity"
+            if not isinstance(destination, str) or not destination.startswith("http"):
+                self._log(f"[WARNING] Skipping '{title}': no valid destination.")
+                continue
+
+            self._log(f"Opening daily-set activity: {title}")
+            anchor = self._locate_anchor(driver, destination)
+            if anchor is not None and self._click_anchor(
+                driver, human, anchor, main_tab, stop_event
+            ):
+                attempted += 1
+                continue
+
+            # Last resort if the card can't be located/clicked: navigate
+            # directly (often won't credit, but better than skipping).
+            self._log(f"[INFO] Falling back to direct navigation for '{title}'.")
+            try:
+                driver.get(destination)
+                attempted += 1
+                time.sleep(random.uniform(2, 4))
+                try:
+                    human.scroll_page()
+                except Exception:
+                    pass
+                time.sleep(random.uniform(2, 4))
+                driver.get(DASHBOARD_URL)
+                self._wait_ready(driver)
+                time.sleep(random.uniform(1, 2))
+                self._expand_section(driver)
+            except Exception as e:
+                if stop_event is not None and stop_event.is_set():
+                    break
+                self._log(f"[WARNING] Failed to open '{title}': {e}")
+
+        return attempted
+
     def _run_daily_set(self, driver, human, stop_event=None):
         """
         Open the new dashboard, visit each incomplete daily-set activity for
@@ -1200,9 +1274,65 @@ class NewDashboardDailySet:
             # the DOM decides which cards really are today's. A genuine failure
             # (neither source yields cards) is reported by the "No daily-set
             # activities found" warning below.
-            json_today = self._todays_items(self._read_items_polling(driver))
-            dom_today = self._todays_items(self._read_items_dom(driver))
+            json_items = self._read_items_polling(driver)
+            dom_items = self._read_items_dom(driver)
+
+            json_today = self._todays_items(json_items)
+            dom_today = self._todays_items(dom_items)
             todays, source = self._choose_today(json_today, dom_today)
+
+            best_todays = list(todays)
+            best_source = source
+
+            # Retry if hydration only rendered part of the daily set.
+            # Use single-shot _read_items() here instead of polling again,
+            # since initial polling already waited for the RSC stream.
+            for retry in range(1, 5):
+                if len(best_todays) >= EXPECTED_DAILY_SET_COUNT:
+                    break
+
+                self._log(
+                    "[DEBUG] New dashboard daily set is incomplete: "
+                    f"{len(best_todays)}/{EXPECTED_DAILY_SET_COUNT}; "
+                    f"re-read {retry}/4."
+                )
+                time.sleep(1.5)
+
+                json_items = self._read_items(driver)
+                dom_items = self._read_items_dom(driver)
+
+                json_today = self._todays_items(json_items)
+                dom_today = self._todays_items(dom_items)
+                candidate, candidate_source = self._choose_today(json_today, dom_today)
+
+                self._log(
+                    "[DEBUG] New dashboard detection re-read: "
+                    f"JSON={len(json_items)} total/{len(json_today)} today, "
+                    f"DOM={len(dom_items)} total/{len(dom_today)} today, "
+                    f"selected={len(candidate)} via {candidate_source}."
+                )
+
+                if len(candidate) > len(best_todays):
+                    best_todays = list(candidate)
+                    best_source = candidate_source
+
+            todays, source = best_todays, best_source
+
+            self._log(
+                "[DEBUG] New dashboard daily set detection: "
+                f"JSON={len(json_items)} total/{len(json_today)} today, "
+                f"DOM={len(dom_items)} total/{len(dom_today)} today, "
+                f"selected={len(todays)} via {source}."
+            )
+
+            selected_items = [
+                f"{item.get('title') or item.get('offerId') or '?'} "
+                f"[date={item.get('date')!r}, completed={item.get('isCompleted')!r}]"
+                for item in todays
+            ]
+
+            self._log(f"[DEBUG] New dashboard selected activities: {selected_items}")
+
             if not todays:
                 diag = self._diagnostics(driver)
                 self._log(
@@ -1214,12 +1344,34 @@ class NewDashboardDailySet:
                 )
                 return False
 
+            if len(todays) < EXPECTED_DAILY_SET_COUNT:
+                self._log(
+                    "[WARNING] New dashboard daily-set detection remained "
+                    f"incomplete: found {len(todays)}/"
+                    f"{EXPECTED_DAILY_SET_COUNT} activities after retries. "
+                    "Not running or marking the Daily Set complete."
+                )
+                return False
+
             self._log(
                 f"New dashboard daily set: read {len(todays)} item(s) via {source}."
             )
 
             incomplete = [it for it in todays if not it.get("isCompleted")]
             total = len(todays)
+
+            original_by_destination = {
+                item["destination"]: item
+                for item in todays
+                if isinstance(item.get("destination"), str) and item["destination"]
+            }
+            if len(original_by_destination) != total:
+                self._log(
+                    "[WARNING] Cannot verify the original daily set activities: "
+                    "one or more destinations are missing or duplicated"
+                )
+                return False
+
             already = total - len(incomplete)
             self.last_totals = {
                 "already": already,
@@ -1240,120 +1392,126 @@ class NewDashboardDailySet:
             # destination does not. Expand the section, then click each incomplete
             # card like a user would.
             main_tab = driver.current_window_handle
-            self._expand_section(driver)
-
+            pending = incomplete
             attempted = 0
-            for item in todays:
+            newly = 0
+            completed_now = already
+            verified = False
+            still_incomplete = []
+            max_attempts = 3  # initial attempt + up to 2 retries
+
+            for attempt in range(1, max_attempts + 1):
                 if stop_event is not None and stop_event.is_set():
-                    self._log("Stop requested — halting new-dashboard daily set.")
-                    break
-                if item.get("isCompleted"):
-                    continue
+                    return False
 
-                destination = item.get("destination")
-                title = item.get("title") or item.get("offerId") or "activity"
-                if not isinstance(destination, str) or not destination.startswith(
-                    "http"
-                ):
-                    self._log(f"[WARNING] Skipping '{title}': no valid destination.")
-                    continue
+                attempted += self._open_daily_set_activities(
+                    driver, human, pending, main_tab, stop_event=stop_event
+                )
 
-                self._log(f"Opening daily-set activity: {title}")
-                anchor = self._locate_anchor(driver, destination)
-                if anchor is not None and self._click_anchor(
-                    driver, human, anchor, main_tab, stop_event
-                ):
-                    attempted += 1
-                    continue
+                if stop_event is not None and stop_event.is_set():
+                    return False
 
-                # Last resort if the card can't be located/clicked: navigate
-                # directly (often won't credit, but better than skipping).
-                self._log(f"[INFO] Falling back to direct navigation for '{title}'.")
+                # Re-read the dashboard to measure how many activities actually
+                # flipped to complete. window.__next_f is drained after hydration, so
+                # the re-read relies on the same JSON-then-DOM strategy as the initial
+                # read — reading JSON only here would always look "all done" (empty)
+                # and falsely report success.
                 try:
-                    driver.get(destination)
-                    attempted += 1
-                    time.sleep(random.uniform(2, 4))
-                    try:
-                        human.scroll_page()
-                    except Exception:
-                        pass
-                    time.sleep(random.uniform(2, 4))
                     driver.get(DASHBOARD_URL)
                     self._wait_ready(driver)
-                    time.sleep(random.uniform(1, 2))
-                    self._expand_section(driver)
+                    time.sleep(random.uniform(1.5, 2.5))
+
+                    # The re-read can race a still-streaming (partial) snapshot; one
+                    # missing cards would make them look completed and inflate
+                    # `newly`. Only trust a snapshot that covers at least as many
+                    # cards as we started with — retry (JSON then DOM) until it does.
+                    after = []
+                    for _ in range(5):
+                        # Same source arbitration as the initial read: a partial
+                        # (or other-day) JSON snapshot must not beat the DOM, or
+                        # missing cards would be counted as completed.
+                        after, _src = self._choose_today(
+                            self._todays_items(self._read_items(driver)),
+                            self._todays_items(self._read_items_dom(driver)),
+                        )
+
+                        after_by_destination = {
+                            item["destination"]: item
+                            for item in after
+                            if isinstance(item.get("destination"), str)
+                            and item["destination"]
+                        }
+                        if (
+                            original_by_destination.keys()
+                            <= after_by_destination.keys()
+                        ):
+                            break
+
+                        time.sleep(1.5)
+
+                    if original_by_destination.keys() <= after_by_destination.keys():
+                        verified = True
+                        still_incomplete = [
+                            after_by_destination[item["destination"]]
+                            for item in todays
+                            if not after_by_destination[item["destination"]].get(
+                                "isCompleted"
+                            )
+                        ]
+                        completed_now = total - len(still_incomplete)
+                        newly = sum(
+                            1
+                            for item in incomplete
+                            if after_by_destination[item["destination"]].get(
+                                "isCompleted"
+                            )
+                        )
+                        self._log(
+                            f"[INFO] Daily Set progress after attempt "
+                            f"{attempt}/{max_attempts}: "
+                            f"{completed_now}/{total} complete."
+                        )
+                    else:
+                        verified = False
+                        self._log(
+                            "[INFO] Post-run snapshot incomplete "
+                            f"({len(after)}/{len(todays)} cards) — not confirming "
+                            "completion this run."
+                        )
+                        break
+
                 except Exception as e:
-                    if stop_event is not None and stop_event.is_set():
-                        break
-                    self._log(f"[WARNING] Failed to open '{title}': {e}")
+                    verified = False
+                    self._log(f"[WARNING] Could not verify daily set progress: {e}")
+                    break
 
-            if attempted == 0:
-                self._log("[WARNING] No daily-set activities could be opened.")
-                return False
+                if not still_incomplete or attempt == max_attempts:
+                    break
 
-            if stop_event is not None and stop_event.is_set():
-                return False
-
-            # Re-read the dashboard to measure how many activities actually
-            # flipped to complete. window.__next_f is drained after hydration, so
-            # the re-read relies on the same JSON-then-DOM strategy as the initial
-            # read — reading JSON only here would always look "all done" (empty)
-            # and falsely report success.
-            newly = 0
-            verified = False
-            try:
-                driver.get(DASHBOARD_URL)
-                self._wait_ready(driver)
-                time.sleep(random.uniform(1.5, 2.5))
-                # The re-read can race a still-streaming (partial) snapshot; one
-                # missing cards would make them look completed and inflate
-                # `newly`. Only trust a snapshot that covers at least as many
-                # cards as we started with — retry (JSON then DOM) until it does.
-                after = []
-                for _ in range(5):
-                    # Same source arbitration as the initial read: a partial
-                    # (or other-day) JSON snapshot must not beat the DOM, or
-                    # missing cards would be counted as completed.
-                    after, _src = self._choose_today(
-                        self._todays_items(self._read_items(driver)),
-                        self._todays_items(self._read_items_dom(driver)),
-                    )
-                    if len(after) >= len(todays):
-                        break
-                    time.sleep(1.5)
-                if after and len(after) >= len(todays):
-                    verified = True
-                    still_incomplete = sum(
-                        1 for it in after if not it.get("isCompleted")
-                    )
-                    newly = max(0, len(incomplete) - still_incomplete)
-                else:
-                    self._log(
-                        "[INFO] Post-run snapshot incomplete "
-                        f"({len(after)}/{len(todays)} cards) — not confirming "
-                        "completion this run."
-                    )
-            except Exception:
-                pass
+                pending = still_incomplete
+                self._log(
+                    "[INFO] Daily set remains incomplete: "
+                    f"{len(still_incomplete)}/{total} pending. "
+                    f"Retrying incomplete activities "
+                    f"{attempt}/{max_attempts - 1}."
+                )
 
             self.last_totals["attempted"] = attempted
             self.last_totals["newly"] = newly
-            self.last_totals["final"] = already + newly
+            self.last_totals["final"] = completed_now
 
-            if newly > 0:
-                self._log(f"New dashboard daily set: +{newly} completed this run.")
+            if verified and self.last_totals["final"] == total:
+                self._log(
+                    f"New dashboard daily set completed: "
+                    f"{self.last_totals['final']}/{total}"
+                )
                 return True
 
             if verified:
-                # We could re-read the cards and they are still incomplete: the
-                # visits did not credit (common in headless — Rewards often won't
-                # credit a headless session) or the items are quizzes needing
-                # manual answers. Report honestly and don't mark today done, so a
-                # later (visible) run can retry.
                 self._log(
-                    "[WARNING] Daily-set activities were opened but none are marked "
-                    "complete on the dashboard. Not marking today done — if this is "
-                    "a headless run, try again with the browser visible."
+                    "[WARNING] New dashboard daily set remains incomplete: "
+                    f"{self.last_totals['final']}/{total} complete. "
+                    "Not marking today done; a later run can retry."
                 )
             else:
                 self._log(
