@@ -1395,6 +1395,7 @@ class NewDashboardDailySet:
             pending = incomplete
             attempted = 0
             newly = 0
+            completed_now = already
             verified = False
             still_incomplete = []
             max_attempts = 3  # initial attempt + up to 2 retries
@@ -1451,17 +1452,24 @@ class NewDashboardDailySet:
                     if original_by_destination.keys() <= after_by_destination.keys():
                         verified = True
                         still_incomplete = [
-                            item
-                            for item in incomplete
+                            after_by_destination[item["destination"]]
+                            for item in todays
                             if not after_by_destination[item["destination"]].get(
                                 "isCompleted"
                             )
                         ]
-                        newly = max(0, len(incomplete) - len(still_incomplete))
+                        completed_now = total - len(still_incomplete)
+                        newly = sum(
+                            1
+                            for item in incomplete
+                            if after_by_destination[item["destination"]].get(
+                                "isCompleted"
+                            )
+                        )
                         self._log(
                             f"[INFO] Daily Set progress after attempt "
                             f"{attempt}/{max_attempts}: "
-                            f"{already + newly}/{total} complete."
+                            f"{completed_now}/{total} complete."
                         )
                     else:
                         verified = False
@@ -1490,7 +1498,7 @@ class NewDashboardDailySet:
 
             self.last_totals["attempted"] = attempted
             self.last_totals["newly"] = newly
-            self.last_totals["final"] = already + newly
+            self.last_totals["final"] = completed_now
 
             if verified and self.last_totals["final"] == total:
                 self._log(
