@@ -601,6 +601,42 @@ class AutoRewarderAPI:
         state = "ON (X → tray)" if value else "OFF (X → quit)"
         self.log(f"Close-to-tray: {state}. Restart to apply.")
 
+    def get_enable_daily_tasks(self):
+        """Return whether Daily Tasks are enabled."""
+        return self.global_settings.get_enable_daily_tasks()
+
+    def set_enable_daily_tasks(self, enabled):
+        """
+        Persist the Daily Tasks toggle.
+
+        Args:
+            enabled (bool): True to enable Daily Tasks, False to disable it.
+
+        Returns:
+            bool: True once the setting is saved.
+        """
+        self.global_settings.set_enable_daily_tasks(enabled)
+        self.log(f"Daily Tasks: {'ON' if enabled else 'OFF'}")
+        return True
+
+    def get_enable_visual_search(self):
+        """Return whether Visual Search is enabled."""
+        return self.global_settings.get_enable_visual_search()
+
+    def set_enable_visual_search(self, enabled):
+        """
+        Persist the Visual Search toggle.
+
+        Args:
+            enabled (bool): True to enable Visual Search, False to disable it.
+
+        Returns:
+            bool: True once the setting is saved.
+        """
+        self.global_settings.set_enable_visual_search(enabled)
+        self.log(f"Visual Search: {'ON' if enabled else 'OFF'}")
+        return True
+
     def get_force_tasks(self):
         """Return the force flags for the daily tasks and the visual search."""
         return self.global_settings.get_force_tasks()
@@ -1938,11 +1974,13 @@ class AutoRewarderAPI:
                 # Fallback if the forced-prompt URL fails.
                 setup_driver.get("https://login.live.com/")
 
-            self.log("""Sign in with the Microsoft account for THIS profile.
-- Enter the email and password yourself; don't pick a suggested account.
-- If Microsoft still auto-connects another account, click the avatar
-  (top-right on Bing) and choose 'Sign in with a different account'.
-- Close the browser when you're done.""")
+            self.log(
+                "Sign in with the Microsoft account for THIS profile.\n"
+                "- Enter the email and password yourself; don't pick a suggested account.\n"
+                "- If Microsoft still auto-connects another account, click the avatar "
+                "(top-right on Bing) and choose 'Sign in with a different account'.\n"
+                "- Close the browser when you're done."
+            )
 
             while len(setup_driver.window_handles) > 0:
                 time.sleep(1)
@@ -2751,9 +2789,20 @@ class AutoRewarderAPI:
             self.log("[ERROR] Daily tasks unavailable for this account.")
             return
 
+        daily_tasks_enabled = self.global_settings.get_enable_daily_tasks()
+        visual_search_enabled = self.global_settings.get_enable_visual_search()
+
+        if not daily_tasks_enabled and not visual_search_enabled:
+            self.log(
+                "Daily Tasks and Visual Search are disabled in Settings. Nothing to run."
+            )
+            return
+
         force = self.global_settings.get_force_tasks()
         daily_done = not self.daily_set.should_perform_daily_set()
-        run_daily_set = not daily_done or force["force_daily_tasks"]
+        run_daily_set = daily_tasks_enabled and (
+            not daily_done or force["force_daily_tasks"]
+        )
 
         self.log("=== Daily tasks and Visual Search only ===")
 
@@ -2787,10 +2836,13 @@ class AutoRewarderAPI:
                 else:
                     self.log("Daily tasks failed. Not marked as done for today.")
             else:
-                self.log(
-                    "Daily tasks already completed today. Skipping. "
-                    "(Enable 'Force daily tasks' in Settings to run them anyway.)"
-                )
+                if daily_tasks_enabled:
+                    self.log(
+                        "Daily Tasks already completed today. Skipping. "
+                        "(Enable 'Force daily tasks' in Settings to run them anyway.)"
+                    )
+                else:
+                    self.log("Daily Tasks disabled in Settings. Skipping.")
                 self._try_scrape_balance()
 
             # Run the visual search even if the Daily Set failed or was skipped.
@@ -2895,6 +2947,10 @@ class AutoRewarderAPI:
             bool: True if visual search was performed, False otherwise.
         """
         if self.daily_set is None or self.search_engine is None:
+            return False
+
+        if not self.global_settings.get_enable_visual_search():
+            self.log("Visual Search disabled in Settings. Skipping.")
             return False
 
         force = (
@@ -3080,6 +3136,10 @@ class AutoRewarderAPI:
                 """Run the Daily Set if this phase may and it is still due."""
                 nonlocal ran_daily_set
                 if not do_daily_set or self.daily_set is None:
+                    return
+
+                if not self.global_settings.get_enable_daily_tasks():
+                    self.log("Daily Tasks disabled in Settings. Skipping.")
                     return
 
                 daily_done = not self.daily_set.should_perform_daily_set()
