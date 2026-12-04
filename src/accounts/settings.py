@@ -159,6 +159,9 @@ class GlobalSettingsManager:
             # "pending" -> prompt now,
             # "disabled" -> don't prompt
             "star_prompt_status": None,
+            # Whether Daily Tasks and Visual Search are enabled at all
+            "enable_daily_tasks": True,
+            "enable_visual_search": True,
         }
 
         if APP_DIR and not os.path.exists(APP_DIR):
@@ -243,6 +246,26 @@ class GlobalSettingsManager:
         """Persist the current account id in settings."""
         settings = self.settings_for_update()
         settings["current_account_id"] = account_id
+        self.save_settings(settings)
+
+    def get_enable_daily_tasks(self):
+        """Return whether Daily Tasks are enabled."""
+        return bool(self.get_settings().get("enable_daily_tasks", True))
+
+    def set_enable_daily_tasks(self, enabled):
+        """Persist whether Daily Tasks are enabled."""
+        settings = self.settings_for_update()
+        settings["enable_daily_tasks"] = bool(enabled)
+        self.save_settings(settings)
+
+    def get_enable_visual_search(self):
+        """Return whether Visual Search is enabled."""
+        return bool(self.get_settings().get("enable_visual_search", True))
+
+    def set_enable_visual_search(self, enabled):
+        """Persist whether Visual Search is enabled."""
+        settings = self.settings_for_update()
+        settings["enable_visual_search"] = bool(enabled)
         self.save_settings(settings)
 
     def get_force_tasks(self):

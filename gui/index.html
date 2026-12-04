@@ -213,7 +213,7 @@
             <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline>
             </svg>
-            <span class="settings-nav-label">Daily tasks</span>
+            <span class="settings-nav-label">Daily Tasks</span>
           </button>
           <button class="settings-nav-item" type="button" data-panel="search">
             <svg class="settings-nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -301,39 +301,68 @@
             </div>
           </div>
 
-          <!-- Daily tasks -->
-          <div class="settings-panel" data-panel="tasks" data-title="Daily tasks"
-               data-desc="A task that already ran today is skipped on the next run. Turn these on to run it again anyway, or run the Daily Set before the searches.">
-            <label class="settings-row">
-              <div class="settings-row-text">
-                <div class="settings-row-label">Force daily tasks</div>
-                <div class="settings-row-hint">Run the Daily Set and More Activities even when today is already marked as done. Cards that are genuinely complete are still skipped.</div>
-              </div>
-              <span class="toggle-compact">
-                <input type="checkbox" id="forceDailyToggle">
-                <span class="toggle-pill"></span>
-              </span>
-            </label>
-            <label class="settings-row">
-              <div class="settings-row-text">
-                <div class="settings-row-label">Force visual search</div>
-                <div class="settings-row-hint">Run the visual search even when today is already marked as done. A different image is used each time.</div>
-              </div>
-              <span class="toggle-compact">
-                <input type="checkbox" id="forceVisualToggle">
-                <span class="toggle-pill"></span>
-              </span>
-            </label>
-            <label class="settings-row">
-              <div class="settings-row-text">
-                <div class="settings-row-label">Daily Set first</div>
-                <div class="settings-row-hint">Run the Daily Set and More Activities before the PC phase's search queries, so their points are banked even if a later phase crashes.</div>
-              </div>
-              <span class="toggle-compact">
-                <input type="checkbox" id="dailyFirstToggle">
-                <span class="toggle-pill"></span>
-              </span>
-            </label>
+          <!-- Daily Tasks -->
+          <div class="settings-panel" data-panel="tasks" data-title="Daily Tasks"
+               data-desc="Choose which Rewards tasks to run, whether to repeat completed tasks, and whether the Daily Set runs before PC searches.">
+            <section class="settings-group">
+              <div class="settings-group-title">Task availability</div>
+              <label class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Enable Daily Tasks</div>
+                  <div class="settings-row-hint">Allow the Daily Set and More Activities to run.</div>
+                </div>
+                <span class="toggle-compact">
+                  <input type="checkbox" id="enableDailyTasksToggle">
+                  <span class="toggle-pill"></span>
+                </span>
+              </label>
+              <label class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Enable Visual Search</div>
+                  <div class="settings-row-hint">Allow Visual Search to run independently of Daily Tasks.</div>
+                </div>
+                <span class="toggle-compact">
+                  <input type="checkbox" id="enableVisualSearchToggle">
+                  <span class="toggle-pill"></span>
+                </span>
+              </label>
+            </section>
+            <section class="settings-group">
+              <div class="settings-group-title">Repeat completed tasks</div>
+              <label class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Force Daily Tasks</div>
+                  <div class="settings-row-hint">Run the Daily Set and More Activities even if they are already marked complete today. Cards that are genuinely complete are still skipped.</div>
+                </div>
+                <span class="toggle-compact">
+                  <input type="checkbox" id="forceDailyToggle">
+                  <span class="toggle-pill"></span>
+                </span>
+              </label>
+              <label class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Force Visual Search</div>
+                  <div class="settings-row-hint">Run Visual Search again even if it is already marked complete today. A different image is used each time.</div>
+                </div>
+                <span class="toggle-compact">
+                  <input type="checkbox" id="forceVisualToggle">
+                  <span class="toggle-pill"></span>
+                </span>
+              </label>
+            </section>
+            <section class="settings-group">
+              <div class="settings-group-title">Run order</div>
+              <label class="settings-row">
+                <div class="settings-row-text">
+                  <div class="settings-row-label">Daily Set First</div>
+                  <div class="settings-row-hint">Run the Daily Set and More Activities before PC searches so their points are earned first.</div>
+                </div>
+                <span class="toggle-compact">
+                  <input type="checkbox" id="dailyFirstToggle">
+                  <span class="toggle-pill"></span>
+                </span>
+              </label>
+            </section>
           </div>
 
           <!-- Search terms -->
