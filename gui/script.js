@@ -887,11 +887,13 @@ function open_settings_modal(panelId) {
     pywebview.api.get_launch_on_startup(),
     pywebview.api.get_close_to_tray(),
     pywebview.api.get_llm_config(),
+    pywebview.api.get_enable_daily_tasks(),
+    pywebview.api.get_enable_visual_search(),
     pywebview.api.get_force_tasks(),
     pywebview.api.get_daily_first(),
     pywebview.api.get_app_info(),
     pywebview.api.get_manual_search_delay(),
-  ]).then(([schedules, startup, closeToTray, llmConfig, forceTasks, dailyFirst, appInfo, manualSearchDelay]) => {
+  ]).then(([schedules, startup, closeToTray, llmConfig, enableDailyTasks, enableVisualSearch, forceTasks, dailyFirst, appInfo, manualSearchDelay]) => {
     render_account_panels(Array.isArray(schedules) ? schedules : []);
 
     // Background auto-run toggle — disable row on unsupported OS.
@@ -926,6 +928,17 @@ function open_settings_modal(panelId) {
 
     if (maxInput) {
       maxInput.value = delay.maximum ?? 10;
+    }
+
+    // Apply saved settings to task enable toggles.
+    const enableDailyTasksToggle = document.getElementById('enableDailyTasksToggle');
+    const enableVisualSearchToggle = document.getElementById('enableVisualSearchToggle');
+
+    if (enableDailyTasksToggle) {
+      enableDailyTasksToggle.checked = Boolean(enableDailyTasks);
+    }
+    if (enableVisualSearchToggle) {
+      enableVisualSearchToggle.checked = Boolean(enableVisualSearch);
     }
 
     // Force toggles — default to off if the API failed.
@@ -1774,6 +1787,18 @@ async function save_settings() {
     await Promise.all(payloads.map(p =>
       pywebview.api.set_dashboard_variant(p.id, p.dashboardVariant)
     ));
+
+    // Persist the enable/disable toggles for Daily Tasks and Visual Search.
+    const enableDailyTasksEl = document.getElementById('enableDailyTasksToggle');
+    const enableVisualSearchEl = document.getElementById('enableVisualSearchToggle');
+
+    await pywebview.api.set_enable_daily_tasks(
+      Boolean(enableDailyTasksEl && enableDailyTasksEl.checked)
+    );
+
+    await pywebview.api.set_enable_visual_search(
+      Boolean(enableVisualSearchEl && enableVisualSearchEl.checked)
+    );
 
     // Persist the force toggles (independent of the schedule slicing).
     const forceDailyEl = document.getElementById('forceDailyToggle');
