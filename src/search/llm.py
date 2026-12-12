@@ -43,21 +43,20 @@ def _max_tokens(count):
 def _build_prompt(count, loc, avoid=None):
     """Phrase the generation instruction in the user's language."""
     lang = language_name(loc)
-    avoid_text = (
-        "Do not repeat any of these already-used queries or close variants: "
-        + json.dumps(list(avoid), ensure_ascii=False)
-        + "."
-        if avoid
-        else ""
-    )
+    avoid_clause = ""
+    if avoid:
+        sample = "; ".join(avoid)
+        avoid_clause = (
+            f"Avoid repeating or closely paraphrasing these recent searches: {sample}."
+        )
+
     return (
         f"Generate {count} realistic, varied web search queries that a typical "
         f"person would type into a search engine. Write them in {lang} "
         f"(locale {loc}). Mix everyday topics: news, weather, recipes, sports, "
         f"shopping, how-to, entertainment, technology, health and local "
         f"interests. Keep each query short and natural (about 2 to 6 words), "
-        f"with no numbering, no quotes and no explanations. "
-        f"{avoid_text}"
+        f"with no numbering, no quotes and no explanations. {avoid_clause}"
         f"Return ONLY a JSON array of {count} distinct strings."
     )
 
@@ -234,7 +233,14 @@ def _extract_queries(text, count):
 
 
 def generate_queries(
-    count, locale, provider="openai", model="", api_key="", base_url="", logger=None, avoid=None,
+    count,
+    locale,
+    provider="openai",
+    model="",
+    api_key="",
+    base_url="",
+    logger=None,
+    avoid=None,
 ):
     """Generate up to `count` search queries in `locale`'s language via an LLM.
 
@@ -246,6 +252,7 @@ def generate_queries(
         model (str): model id; falls back to the provider default when blank.
         api_key (str): the user's own API key.
         logger (callable, optional): logging function.
+        avoid (list[str], optional): already-used queries the model must not repeat.
 
     Returns:
         list[str]: query strings, or ``[]`` on any failure. Never raises.

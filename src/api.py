@@ -2838,6 +2838,7 @@ class AutoRewarderAPI:
                     self.global_settings.get_settings(), self.log
                 )
                 key = (
+                    self.account_manager.current_id(),
                     cfg["llm_provider"],
                     cfg["llm_model"],
                     cfg["llm_base_url"],
@@ -2848,14 +2849,17 @@ class AutoRewarderAPI:
                 if len(self._query_pool) < count:
                     recent = []
                     if self.history is not None:
-                        recent = [
-                            str(r.get("query") or "")
-                            for r in self.history.get_history()[-50:]
-                        ]
+                        try:
+                            recent = [
+                                str(r.get("query") or "")
+                                for r in self.history.get_history()[-50:]
+                            ]
+                        except (OSError, ValueError) as e:
+                            self.log(f"[WARNING] Could not read history: {e}")
                         recent = [q for q in recent if q]
                     want = max(count, 20)
                     self.log(
-                        f"Generating {count} queries via LLM "
+                        f"Generating {want} queries via LLM "
                         f"({cfg['llm_provider']}, {locale})…"
                     )
                     fresh = llm.generate_queries(
@@ -2866,13 +2870,14 @@ class AutoRewarderAPI:
                         api_key=cfg["llm_api_key"],
                         base_url=cfg["llm_base_url"],
                         logger=self.log,
-                        avoid=recent,
+                        avoid=recent[-15:],
                     )
                     seen = {q.casefold() for q in self._query_pool + recent}
                     for q in fresh:
-                        if q.casefold() not in seen:
-                            seen.add(q.casefold())
-                            self._query_pool.append(q)
+                        clean_q = q.strip()
+                        if clean_q and clean_q.casefold() not in seen:
+                            seen.add(clean_q.casefold())
+                            self._query_pool.append(clean_q)
                 queries = self._query_pool[:count]
                 self._query_pool = self._query_pool[count:]
                 if not queries:
