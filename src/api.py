@@ -103,6 +103,10 @@ class AutoRewarderAPI:
         # Set when the user clicks Stop. Long loops in search_engine and
         # daily_set poll this between iterations and bail out cleanly.
         self._stop_event = threading.Event()
+        # LLM query pool: one bigger LLM call feeds several small batches so
+        # advanced scheduling (1 query per batch) doesn't ask for 1 query at a time.
+        self._query_pool = []
+        self._query_pool_key = None
 
         # Global (app-wide) settings. Per-account data is handled below.
         self.global_settings = GlobalSettingsManager()
@@ -2833,19 +2837,44 @@ class AutoRewarderAPI:
                 locale = resolve_search_locale(
                     self.global_settings.get_settings(), self.log
                 )
-                self.log(
-                    f"Generating {count} queries via LLM "
-                    f"({cfg['llm_provider']}, {locale})…"
-                )
-                queries = llm.generate_queries(
-                    count,
+                key = (
+                    cfg["llm_provider"],
+                    cfg["llm_model"],
+                    cfg["llm_base_url"],
                     locale,
-                    provider=cfg["llm_provider"],
-                    model=cfg["llm_model"],
-                    api_key=cfg["llm_api_key"],
-                    base_url=cfg["llm_base_url"],
-                    logger=self.log,
                 )
+                if key != self._query_pool_key:
+                    self._query_pool, self._query_pool_key = [], key
+                if len(self._query_pool) < count:
+                    recent = []
+                    if self.history is not None:
+                        recent = [
+                            str(r.get("query") or "")
+                            for r in self.history.get_history()[-50:]
+                        ]
+                        recent = [q for q in recent if q]
+                    want = max(count, 20)
+                    self.log(
+                        f"Generating {count} queries via LLM "
+                        f"({cfg['llm_provider']}, {locale})…"
+                    )
+                    fresh = llm.generate_queries(
+                        want,
+                        locale,
+                        provider=cfg["llm_provider"],
+                        model=cfg["llm_model"],
+                        api_key=cfg["llm_api_key"],
+                        base_url=cfg["llm_base_url"],
+                        logger=self.log,
+                        avoid=recent,
+                    )
+                    seen = {q.casefold() for q in self._query_pool + recent}
+                    for q in fresh:
+                        if q.casefold() not in seen:
+                            seen.add(q.casefold())
+                            self._query_pool.append(q)
+                queries = self._query_pool[:count]
+                self._query_pool = self._query_pool[count:]
                 if not queries:
                     self.log(
                         "[WARNING] LLM generation failed — "
