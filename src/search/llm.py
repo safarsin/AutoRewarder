@@ -40,16 +40,23 @@ def _max_tokens(count):
     return min(8192, 512 + count * 30)
 
 
-def _build_prompt(count, loc):
+def _build_prompt(count, loc, avoid=None):
     """Phrase the generation instruction in the user's language."""
     lang = language_name(loc)
+    avoid_clause = ""
+    if avoid:
+        sample = "; ".join(avoid)
+        avoid_clause = (
+            f"Avoid repeating or closely paraphrasing these recent searches: {sample}."
+        )
+
     return (
         f"Generate {count} realistic, varied web search queries that a typical "
         f"person would type into a search engine. Write them in {lang} "
         f"(locale {loc}). Mix everyday topics: news, weather, recipes, sports, "
         f"shopping, how-to, entertainment, technology, health and local "
         f"interests. Keep each query short and natural (about 2 to 6 words), "
-        f"with no numbering, no quotes and no explanations. "
+        f"with no numbering, no quotes and no explanations. {avoid_clause}"
         f"Return ONLY a JSON array of {count} distinct strings."
     )
 
@@ -226,7 +233,14 @@ def _extract_queries(text, count):
 
 
 def generate_queries(
-    count, locale, provider="openai", model="", api_key="", base_url="", logger=None
+    count,
+    locale,
+    provider="openai",
+    model="",
+    api_key="",
+    base_url="",
+    logger=None,
+    avoid=None,
 ):
     """Generate up to `count` search queries in `locale`'s language via an LLM.
 
@@ -238,6 +252,7 @@ def generate_queries(
         model (str): model id; falls back to the provider default when blank.
         api_key (str): the user's own API key.
         logger (callable, optional): logging function.
+        avoid (list[str], optional): already-used queries the model must not repeat.
 
     Returns:
         list[str]: query strings, or ``[]`` on any failure. Never raises.
@@ -257,7 +272,7 @@ def generate_queries(
         return []
 
     model = (model or "").strip() or DEFAULT_MODELS[provider]
-    prompt = _build_prompt(count, locale)
+    prompt = _build_prompt(count, locale, avoid)
 
     try:
         if provider == "openai-compatible":
