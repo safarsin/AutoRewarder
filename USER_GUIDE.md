@@ -457,8 +457,8 @@ A: AutoRewarder officially supports Windows (installer and portable) and Linux (
 
 ---
 
-**Last Updated**: October 2026
+**Last Updated**: December 2026
 
-**Version**: 4.4
+**Version**: 4.5
 
 Enjoy using AutoRewarder! 🎉

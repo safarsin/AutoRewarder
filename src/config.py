@@ -10,7 +10,7 @@ import os
 import platform
 import sys
 
-CURRENT_VERSION = "v4.4"
+CURRENT_VERSION = "v4.5"
 REPO = "safarsin/AutoRewarder"
 
 PLATFORM_NAME = platform.system()
