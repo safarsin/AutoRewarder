@@ -91,7 +91,7 @@ See the [Development Setup](#development-setup-for-developers) section.
 
 | Daily Tasks Settings | Search Terms Settings  |
 | :---: | :---: |
-| <img src="assets/screenshots/settings_daily_tasks_v4.4.jpg"> | <img src="assets/screenshots/settings_search_terms_v4.4.jpg"> |
+| <img src="assets/screenshots/settings_daily_tasks_v4.5.jpg"> | <img src="assets/screenshots/settings_search_terms_v4.4.jpg"> |
 
 | Settings: Accounts | Account Management |
 | :---: | :---: |
@@ -146,6 +146,7 @@ See the [Development Setup](#development-setup-for-developers) section.
 - Compact stats UI (total points and last run earnings card on main window)
 - Background log viewer for scheduled and headless runs
 - Redesigned Settings with side navigation and per-account pages
+- Independent enable/disable controls for Daily Tasks and Visual Search, with a configurable Daily Set-first run order
 - About page (app details, update checks, data-folder access)
 - Unsaved-change indicators in Settings
 - LLM Model Picker (provider-based selection, custom models, API key visibility)
@@ -162,6 +163,7 @@ See the [Development Setup](#development-setup-for-developers) section.
 - Mobile emulation for Rewards credit (iPhone UA and touch)
 - Uses real-world queries from assets/queries.json (+10k unique entries from google-trends dataset)
 - AI-generated search queries in your language (bring-your-own-key LLM: Gemini, Anthropic, OpenAI, OpenAI-compatible)
+- Batched LLM query generation with in-memory reuse and recent-query filtering
 - Custom OpenAI-compatible endpoint support (bring-your-own base URL)
 - Randomized delays to reduce repetitive patterns
 - Optional tab switching between result categories (Images/Videos/News)
@@ -233,8 +235,10 @@ These arguments can be combined. Without `--account`, it runs every enabled sche
 | `--pc` | Integer | Override PC queries for this run (requires `--account`). | Uses the account schedule. |
 | `--mobile` | Integer | Override Mobile queries for this run (requires `--account`). | Uses the account schedule. |
 | `--force` | Flag | Run even if already triggered today. | Skips accounts already triggered today. |
+| `--daily-first` | Flag | Run the Daily Set and More Activities before PC searches for this invocation. | Uses the saved setting (off by default). |
+| `--visible` | Flag | Show the browser window during the CLI run. | Browser stays hidden. |
 
-> **Note:** Headless mode is forced in the CLI and does not change the GUI Hide Browser preference.
+> **Note:** CLI runs hide the browser by default. `--visible` shows it for that run only and does not change the saved GUI Hide Browser preference.
 
 ---
 
@@ -249,6 +253,9 @@ python AutoRewarder.py --headless --account "Main" --pc 30 --mobile 20
 
 # Force a re-run the same day
 python AutoRewarder.py --headless --account "Main" --pc 30 --force
+
+# Run the Daily Set first and show the browser for this run
+python AutoRewarder.py --headless --account "Main" --daily-first --visible
 ```
 
 ---
@@ -405,7 +412,6 @@ For common issues and solutions, see the [Troubleshooting](USER_GUIDE.md#trouble
 
 - [ ] Human typos simulation for different keyboard/language layouts (AZERTY, QWERTZ, etc.)
 - [ ] Human-like typing with random spaces/backspaces
-- [ ] Independent toggle for Visual Search task (for unsupported regions)
 - [ ] Explore on Bing support
 - [ ] Region-specific search query datasets (US, UK, CA, AU, IN, etc.)
 - [ ] Keyboard shortcuts
@@ -434,6 +440,7 @@ For common issues and solutions, see the [Troubleshooting](USER_GUIDE.md#trouble
 - [x] Statistics dashboard (points tracking, session summaries)
 - [x] Daily "Claim" actions
 - [x] The New Dashboard Support
+- [x] Independent enable/disable toggles for Daily Tasks and Visual Search
 - [x] AI-generated search queries in your language (bring-your-own-key LLM)
 - [x] Simulated human typos in search queries (via nlpaug)
 - [x] Visual search integration

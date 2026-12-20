@@ -23,6 +23,7 @@ Welcome! This guide will help you get started with AutoRewarder and explain all 
 - [Understanding the Settings](#understanding-the-settings)
 - [Rewards Dashboard](#rewards-dashboard)
 - [Hide Browser](#hide-browser)
+- [Task availability and run order](#task-availability-and-run-order)
 - [Force daily tasks & visual search](#force-daily-tasks--visual-search)
 - [Autostart & Daily Run Time](#autostart--daily-run-time)
 - [AI-generated search terms (LLM)](#ai-generated-search-terms-llm)
@@ -128,12 +129,13 @@ Adding another account is slightly different, so please follow these steps:
 - AutoRewarder opens Microsoft Edge (you can see it if hide-browser is off)
 - It performs random searches from a built-in list of +10k real search queries (from a google-trends dataset) or from your own LLM provider (if enabled)
 - Each search has human-like delays and behavior
-- It runs the PC phase first, then the Mobile phase (iPhone emulation)
+- By default, it runs the PC phase first, then the Mobile phase (iPhone emulation). If **Daily Set First** is enabled, the Daily Set and More Activities run before PC searches.
 - It may occasionally switch to Images/Videos/News tabs
 - It may take short "coffee breaks" during longer sessions
 - If Schedule is enabled and Advanced scheduling is on, the run is paced across the schedule duration using the queries-per-hour target. You will see a clear "Done!" message in the logs when the advanced scheduling run fully completes.
-- After the PC phase, it collects Daily Set + "More Activities" click-through tasks (once per day, per account). Locked cards, sweepstakes and promo banners are automatically skipped — only point-earning tasks are clicked
-- If the Visual Search task isn't completed, it will be completed as part of the daily task flow or after PC phase.
+- During the PC phase, it collects Daily Set + "More Activities" click-through tasks (once per day, per account), unless they are disabled in Settings or already completed with **Force Daily Tasks** off. Locked cards, sweepstakes and promo banners are automatically skipped — only point-earning tasks are clicked.
+- If enabled and not already completed with **Force Visual Search** off, Visual Search runs independently of Daily Tasks during the PC phase.
+- On the new dashboard, if the Daily Set cannot be fully detected or its activities cannot be confirmed complete, it is not marked as done, so a later run can try again.
 - The process continues until all searches are complete, or until you click **Stop**
 - You'll see updates in the log window
 
@@ -143,7 +145,7 @@ If a new version is available, AutoRewarder can show an update notification and 
 
 If you've already done your searches manually (or just want to clean up the dashboard quickly), enable the **"Daily tasks only"** toggle before starting. The run skips both Bing search phases and goes straight to the Rewards dashboard to harvest the Daily Set/More Activities cards + Visual Search task.
 
-Anything already marked as done for today is skipped, and the log says so — see [Force daily tasks & visual search](#force-daily-tasks--visual-search) to run it again anyway.
+This toggle skips searches; it does not turn on Rewards tasks disabled in Settings. Anything already marked as done for today is skipped, and the log says so — see [Force daily tasks & visual search](#force-daily-tasks--visual-search) to run it again anyway.
 
 ### Visual Search
 
@@ -208,14 +210,24 @@ The values are saved in the application settings and reused during future manual
 > [!NOTE]
 > These settings apply to normal manual runs only. Scheduled runs and runs using Advanced Scheduling from GUI use their own pacing rules and do not use the configured manual delay range.
 
+### Task availability and run order
+
+In **Settings → Daily tasks**, the **Task availability** group controls which Rewards tasks can run:
+
+- **Enable Daily Tasks** allows the Daily Set and More Activities to run.
+- **Enable Visual Search** controls Visual Search independently, so it can still run when Daily Tasks are disabled.
+
+Both are **on by default**. In a normal run, turning one off skips that task type without changing the search phases. These settings are separate from the main-screen **Daily tasks only** toggle, which skips searches, and from the **Force** toggles below, which control whether completed tasks may run again.
+
+The **Run order** group contains **Daily Set First**. It is **off by default**, so PC searches run before the Daily Set. Turn it on to run the Daily Set and More Activities before PC searches.
 ### Force daily tasks & visual search
 
-AutoRewarder records, per account and per day, that the Daily Set and the Visual Search have been done, so a second run of the same day skips them. Two toggles in the **Daily tasks** section of the Settings window let you override that record:
+AutoRewarder records, per account and per day, that the Daily Set and the Visual Search have been done, so a second run of the same day skips them. In the **Repeat completed tasks** group under **Settings → Daily tasks**, two toggles let you override that record:
 
 - **Force daily tasks:** runs the Daily Set and More Activities even when today is already marked as done. Cards that are genuinely complete are still skipped by the card-level detection, so a forced run on a real already-done day just confirms the state.
 - **Force visual search:** runs the visual search even when today is already marked as done. A different image is picked each time, so nothing is uploaded twice.
 
-Both are **off by default**, which keeps the normal behaviour: what already ran today is not redone. Turn one on when you don't trust the saved status — for instance a task that was marked as done but did not credit.
+Both are **off by default**, which keeps the normal behaviour: what already ran today is not redone. A Force toggle does not enable a task type that is disabled in **Task availability**.
 
 ### AI-generated search terms (LLM)
 
@@ -226,7 +238,7 @@ By default, AutoRewarder draws its searches from a large built-in list of Englis
 - **API key:** Paste a key from your chosen provider — the **Get an API key** link under the field opens the right page (OpenAI Platform, Anthropic Console or Google AI Studio). The key is stored locally in your `settings.json` (plain text) and is only sent to that provider to request queries or list its models — no personal data is shared.
 - **Language:** Leave **`auto`** to follow the language of the computer running AutoRewarder (detected automatically), or type a locale such as `fr-FR`, `it-IT`, or `en-US` to force one.
 
-On each run, AutoRewarder asks the provider for a fresh batch of queries in your language. If generation fails for any reason — no key, an invalid key, an exceeded quota, or no internet — it falls back to the built-in list, so your run always completes.
+When the in-memory query pool does not contain enough queries for the next search request, AutoRewarder asks the provider for a batch in your language and keeps unused queries for later requests while the app is running. It filters generated queries against recent search history. If generation is unavailable or returns too few queries, the built-in list supplies the missing queries. Changing the account, provider, model, base URL or language starts a new pool.
 
 > [!NOTE]
 > Using an LLM provider may incur costs on your provider account, depending on their pricing. Query generation uses very few tokens per run.
@@ -445,8 +457,8 @@ A: AutoRewarder officially supports Windows (installer and portable) and Linux (
 
 ---
 
-**Last Updated**: October 2026
+**Last Updated**: December 2026
 
-**Version**: 4.4
+**Version**: 4.5
 
 Enjoy using AutoRewarder! 🎉
