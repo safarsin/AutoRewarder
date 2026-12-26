@@ -62,7 +62,7 @@ See the [Development Setup](#development-setup-for-developers) section.
 
 | App Demo |
 | :---: |
-|<img src="assets/screenshots/app_demo_v4.4.gif">|
+|<img src="assets/screenshots/app_demo_v4.5.gif">|
 
 | Perform Searches | Visual Search |
 | :---: | :---: |
@@ -87,7 +87,7 @@ See the [Development Setup](#development-setup-for-developers) section.
 
 | Main Window | General Settings |
 | :---: | :---: |
-| <img src="assets/screenshots/main_window_v4.4.jpg"> | <img src="assets/screenshots/settings_general_v4.4.jpg"> |
+| <img src="assets/screenshots/main_window_v4.5.jpg"> | <img src="assets/screenshots/settings_general_v4.4.jpg"> |
 
 | Daily Tasks Settings | Search Terms Settings  |
 | :---: | :---: |
@@ -95,11 +95,11 @@ See the [Development Setup](#development-setup-for-developers) section.
 
 | Settings: Accounts | Account Management |
 | :---: | :---: |
-| <img src="assets/screenshots/settings_accounts_v4.4.jpg"> |<img src="assets/screenshots/account_management_v4.4.jpg"> |
+| <img src="assets/screenshots/settings_accounts_v4.4.jpg"> |<img src="assets/screenshots/account_management_v4.5.jpg"> |
 
 | About | Background Logs |
 | :---: | :---: |
-| <img src="assets/screenshots/settings_about_v4.4.jpg"> | <img src="assets/screenshots/background_logs_v4.4.jpg"> |
+| <img src="assets/screenshots/settings_about_v4.5.jpg"> | <img src="assets/screenshots/background_logs_v4.4.jpg"> |
 
 | History | Statistics Dashboard |
 | :---: | :---: |
